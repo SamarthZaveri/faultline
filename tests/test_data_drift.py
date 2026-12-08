@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 from data_helpers import cancer, halves, mixed
 
 from faultline.data.drift import DriftDetector, scale_ratio
@@ -73,6 +74,51 @@ def test_new_category() -> None:
     [hit] = of(findings, "data.drift.new_category")
     assert hit.location.columns == list(fault.columns) == ["color"]
     assert "unseen_" not in hit.title + hit.evidence.explanation  # raw values never copied into findings
+
+
+def _long_tail(n: int, seed: int) -> pd.DataFrame:
+    """A long-tail code column (crime descriptions, keywords): many values seen once, so a random
+    half always holds some the other half never saw."""
+    g = np.random.default_rng(seed)
+    codes = g.zipf(1.3, n) % 50_000
+    return pd.DataFrame({"code": [f"c{k}" for k in codes], "x": g.normal(size=n)})
+
+
+def test_long_tail_values_unseen_in_a_random_half_are_not_drift() -> None:
+    ref, cur = halves(_long_tail(8000, 0))
+    unseen = (~cur.code.isin(set(ref.code))).mean()
+    assert unseen > 0.05  # the old 1% rule fired here
+    findings = DriftDetector().compare(ref, cur, dataset="crimes.csv")
+    assert of(findings, "data.drift.new_category") == []
+
+
+def test_new_value_on_top_of_a_long_tail_is_still_flagged() -> None:
+    ref, cur = halves(_long_tail(8000, 0))
+    rows = rng().choice(len(cur), size=len(cur) // 10, replace=False)  # 10%: one value never seen
+    cur.loc[rows, "code"] = "new_upstream_code"
+    [hit] = of(DriftDetector().compare(ref, cur, dataset="crimes.csv"), "data.drift.new_category")
+    assert hit.location.columns == ["code"]
+    assert hit.evidence.metrics["new_share"] > hit.evidence.metrics["expected_unseen_share"]
+
+
+def test_auc_drop_importance_names_the_column_the_classifier_uses() -> None:
+    import warnings
+
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    from sklearn.metrics import roc_auc_score
+
+    from faultline.data.drift import auc_drop_importance
+
+    g = np.random.default_rng(0)
+    x = g.normal(size=(1200, 4))
+    y = (x[:, 2] + 0.3 * g.normal(size=1200) > 0).astype(int)
+    model = HistGradientBoostingClassifier(max_iter=30, random_state=0).fit(x[:800], y[:800])
+    base = roc_auc_score(y[800:], model.predict_proba(x[800:])[:, 1])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # the joblib "delayed" UserWarning would fail here
+        imp = auc_drop_importance(model, x[800:], y[800:], base, n_repeats=3)
+    assert int(np.argmax(imp)) == 2 and imp[2] > 0.2
+    assert all(abs(imp[j]) < 0.05 for j in (0, 1, 3))  # unused columns: no drop
 
 
 def test_dropped_column_is_schema_drift() -> None:

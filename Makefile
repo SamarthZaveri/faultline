@@ -1,5 +1,5 @@
 # Works on Windows (cmd.exe or sh) and Linux/macOS. All tools run from .venv.
-.PHONY: setup test lint format scan corpus bench labels-bench labels-model
+.PHONY: setup setup-dl sandbox test lint format scan corpus bench labels-bench labels-model
 
 ifeq ($(OS),Windows_NT)
 BOOTSTRAP_PY ?= py -3.11
@@ -16,6 +16,15 @@ setup:
 	$(BOOTSTRAP_PY) -m venv .venv
 	$(PY) -m pip install --upgrade pip
 	$(PY) -m pip install -e ".[dev,data,ml]"
+
+# torch built for CUDA 12.8 (RTX 50xx / Blackwell needs it); then the rest of the dl extra.
+setup-dl:
+	$(PY) -m pip install "torch==2.11.0" --index-url https://download.pytorch.org/whl/cu128
+	$(PY) -m pip install -e ".[dl]"
+
+# The sandbox image (Phase 3): python 3.11 + pandas/sklearn/xgboost/lightgbm + the runtime tracer.
+sandbox:
+	docker build -t faultline-sandbox sandbox/
 
 test:
 	$(PY) -m pytest -q

@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import pytest
 from helpers import py
 
@@ -105,7 +108,7 @@ def test_run_label_bench_scores_notebook_and_line_level() -> None:
     assert report.by_type_lines[TEMPORAL].tp == 1
 
 
-def test_model_trains_and_reports_per_type() -> None:
+def test_model_trains_and_reports_per_type(tmp_path: Path) -> None:
     pytest.importorskip("lightgbm")
     pytest.importorskip("sklearn")
     from faultline.eval.notebook_model import MODEL_TYPES, train_and_evaluate
@@ -124,6 +127,11 @@ def test_model_trains_and_reports_per_type() -> None:
 
     bad = [Issue(type=TEMPORAL, line=7, note="random split")]
     train = many(RANDOM_SPLIT, bad, "a") + many(TIME_SPLIT, [], "b")
-    report = train_and_evaluate(train, many(RANDOM_SPLIT, bad, "c"), "dev")
+    report = train_and_evaluate(train, many(RANDOM_SPLIT, bad, "c"), "dev", out_dir=tmp_path / "m")
     assert set(report.eval_model) == set(MODEL_TYPES)
     assert report.eval_model[TEMPORAL].tp + report.eval_model[TEMPORAL].fn == 10
+    assert set(report.policies) == set(MODEL_TYPES)
+    assert report.policies[TEMPORAL] in ("rules", "either", "both")  # the rules get this one; keep them
+    assert report.eval_policy[TEMPORAL].tp == 10
+    assert set(report.artifacts) == {"model.txt", "config.json"}
+    assert json.loads((tmp_path / "m" / "MANIFEST.json").read_text()) == report.artifacts

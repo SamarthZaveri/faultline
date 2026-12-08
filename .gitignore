@@ -12,3 +12,6 @@ corpus/extracts/
 *.db
 corpus/benchmarks/
 models/
+corpus/data/
+/contracts/
+/checks/

@@ -946,6 +946,47 @@ def _targets_of(node: ast.Assign | ast.For) -> list[ast.expr]:
     return node.targets if isinstance(node, ast.Assign) else [node.target]
 
 
+def _ancestors_fn(c: _Collector) -> Ancestors:
+    """Line-aware dataflow over the collector's assignments."""
+    memo: dict[tuple[str, int, frozenset[str]], set[str]] = {}
+
+    def ancestors(names: set[str], at: int = 10**9, block: frozenset[str] = frozenset()) -> set[str]:
+        """Names these were computed from, following only assignments made before line `at`
+        (and never through a name in `block`)."""
+        out: set[str] = set()
+        for n in names:
+            key = (n, at, block)
+            if key not in memo:
+                seen, stack, visited = {n}, [(n, at)], set()
+                while stack:
+                    name, t = stack.pop()
+                    if name in block:
+                        continue
+                    before = [line for line, _ in c.deps.get(name, ()) if line <= t]
+                    if not before:
+                        for call_line, args in c.param_deps.get(name, ()):
+                            for d in args:  # a function parameter: what each call passes in
+                                if (d, call_line) not in visited:
+                                    visited.add((d, call_line))
+                                    seen.add(d)
+                                    stack.append((d, call_line))
+                        continue
+                    latest = max(before)  # the assignment in effect at line t
+                    for line, sources in c.deps.get(name, ()):
+                        if line != latest:
+                            continue
+                        for d in sources:
+                            if (d, line) not in visited:
+                                visited.add((d, line))
+                                seen.add(d)
+                                stack.append((d, line - 1 if d == name else line))
+                memo[key] = seen
+            out |= memo[key]
+        return out
+
+    return ancestors
+
+
 class LeakageDetector:
     name = "leakage"
     version = "0.3"
@@ -962,41 +1003,7 @@ class LeakageDetector:
         c.group_keys = self.group_keys
         c.visit(tree)
         c.finish()
-        memo: dict[tuple[str, int, frozenset[str]], set[str]] = {}
-
-        def ancestors(names: set[str], at: int = 10**9, block: frozenset[str] = frozenset()) -> set[str]:
-            """Names these were computed from, following only assignments made before line `at`
-            (and never through a name in `block`)."""
-            out: set[str] = set()
-            for n in names:
-                key = (n, at, block)
-                if key not in memo:
-                    seen, stack, visited = {n}, [(n, at)], set()
-                    while stack:
-                        name, t = stack.pop()
-                        if name in block:
-                            continue
-                        before = [line for line, _ in c.deps.get(name, ()) if line <= t]
-                        if not before:
-                            for call_line, args in c.param_deps.get(name, ()):
-                                for d in args:  # a function parameter: what each call passes in
-                                    if (d, call_line) not in visited:
-                                        visited.add((d, call_line))
-                                        seen.add(d)
-                                        stack.append((d, call_line))
-                            continue
-                        latest = max(before)  # the assignment in effect at line t
-                        for line, sources in c.deps.get(name, ()):
-                            if line != latest:
-                                continue
-                            for d in sources:
-                                if (d, line) not in visited:
-                                    visited.add((d, line))
-                                    seen.add(d)
-                                    stack.append((d, line - 1 if d == name else line))
-                    memo[key] = seen
-                out |= memo[key]
-            return out
+        ancestors = _ancestors_fn(c)
 
         splits = [
             s for s in c.splits if not (ancestors(s.inputs, s.line) & c.toy) and not _discarded_piece(c, s)
@@ -1323,3 +1330,104 @@ def _replaced_by_all_rows(
             if last and last[-1][1] & full and not last[-1][1] & (s.train_out | s.test_out):
                 return s
     return None
+
+
+# ---- structural facts for the learned models (Phase 4) -----------------------------------------
+FACT_KEYS = (
+    "splits", "splits_tts", "splits_cv", "splits_sliced", "splits_sampled", "splits_mask",
+    "splits_one_shuffle", "splits_in_func", "splits_dead", "splits_nested", "splits_seeded",
+    "holdout_named_test", "holdout_named_val", "fits", "fits_model", "fits_transformer",
+    "fits_stat", "fits_resample", "fits_early_stop", "fits_quiet_early_stop", "fits_in_loop",
+    "fits_before_first_split", "fits_on_train_side", "fits_on_held_out", "stats_before_split",
+    "transformers_before_split", "evals", "evals_on_held_out", "evals_in_loop", "best_loops",
+    "sweep_loops", "loop_metrics", "importances", "model_pipelines", "saved_files", "toy_data",
+    "functions", "booster_trains", "selection_kwargs",
+)  # fmt: skip
+
+
+def dataflow_facts(src: SourceFile, group_keys: frozenset[str] = frozenset()) -> dict[str, float]:
+    """Counts of what the dataflow sees: how holdouts are cut, what is fit before them, what is
+    picked on them. The same evidence the rules use, as numbers a model can weigh."""
+    out = dict.fromkeys(FACT_KEYS, 0.0)
+    tree = src.tree
+    if tree is None:
+        return out
+    c = _Collector()
+    c.group_keys = group_keys
+    c.visit(tree)
+    c.finish()
+    ancestors = _ancestors_fn(c)
+    splits = [s for s in c.splits if not (ancestors(s.inputs, s.line) & c.toy)]
+    first_split = min((s.line for s in splits), default=10**9)
+    held = {n for s in splits for n in s.test_out}
+    train_side = {n for s in splits for n in s.train_out}
+    out["splits"] = float(len(splits))
+    for s in splits:
+        out["splits_tts"] += float(s.how == "" and not s.via_call and bool(s.test_out))
+        out["splits_cv"] += float(not s.test_out and not s.via_call)
+        out["splits_sliced"] += float(s.how in ("pos", "slice", "cmp", "idx"))
+        out["splits_sampled"] += float(s.how == "sample")
+        out["splits_mask"] += float(s.how == "mask")
+        out["splits_in_func"] += float(s.via_call)
+        out["splits_dead"] += float(not _held_out_read(c, s))
+        out["splits_seeded"] += float(s.seed is not None)
+        inputs = ancestors(s.inputs, s.line)
+        out["splits_nested"] += float(
+            any(o is not s and o.test_out and o.line < s.line and inputs & o.train_out for o in splits)
+        )
+        out["holdout_named_test"] += float(any("test" in n.lower() for n in s.test_out))
+        out["holdout_named_val"] += float(any(HELD_OUT_NAME.search(n) for n in s.test_out))
+    out["splits_one_shuffle"] = float(len(c.one_split))
+    out["fits"] = float(len(c.fits))
+    for f in c.fits:
+        anc = ancestors(f.data, f.line)
+        out["fits_model"] += float(f.kind == "fit" and not f.transformer)
+        out["fits_transformer"] += float(f.transformer)
+        out["fits_stat"] += float(f.kind == "stat")
+        out["fits_resample"] += float(f.kind == "resample")
+        out["fits_early_stop"] += float(f.early_stop)
+        out["fits_quiet_early_stop"] += float(f.early_stop and f.quiet)
+        out["fits_in_loop"] += float(f.loop is not None)
+        out["fits_before_first_split"] += float(f.line < first_split)
+        out["fits_on_train_side"] += float(bool(anc & train_side))
+        out["fits_on_held_out"] += float(bool(_held_out(anc & held)))
+        produced = f.data | f.writes | f.outputs
+        reaches_later = any(
+            s.line > f.line and produced & (s.inputs | ancestors(s.inputs, s.line)) for s in splits
+        )
+        clean = bool(anc & train_side)
+        out["stats_before_split"] += float(f.kind == "stat" and reaches_later and not clean)
+        out["transformers_before_split"] += float(f.transformer and reaches_later and not clean)
+        out["selection_kwargs"] += float(bool(f.selection))
+        out["booster_trains"] += float(f.cls == "booster")
+    out["evals"] = float(len(c.evals))
+    for e in c.evals:
+        out["evals_on_held_out"] += float(bool(ancestors(e.data, e.line) & held))
+        out["evals_in_loop"] += float(e.loop is not None)
+    out["best_loops"] = float(len(c.best_loops))
+    out["sweep_loops"] = float(len(c.sweep_loops))
+    out["loop_metrics"] = float(len(c.loop_metrics))
+    out["importances"] = float(len(c.importances))
+    out["model_pipelines"] = float(len(c.model_pipelines))
+    out["saved_files"] = float(len(c.saved))
+    out["toy_data"] = float(len(c.toy))
+    out["functions"] = float(len(c.func_scopes))
+    return out
+
+
+def site_lines(src: SourceFile) -> list[tuple[int, str]]:
+    """(line, kind) of every split / fit / statistic / evaluation site: what the code encoder reads."""
+    tree = src.tree
+    if tree is None:
+        return []
+    c = _Collector()
+    c.visit(tree)
+    c.finish()
+    sites = {(s.line, "split") for s in c.splits if not s.via_call}
+    for f in c.fits:
+        kind = f.kind if f.kind != "fit" else ("transform" if f.transformer else "fit")
+        sites.add((f.line, kind))
+    sites |= {(e.line, "eval") for e in c.evals}
+    sites |= {(line, "metric") for line, _, _ in c.loop_metrics}
+    sites |= {(line, "importance") for line, _, _ in c.importances}
+    return sorted(sites)

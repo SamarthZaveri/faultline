@@ -17,12 +17,12 @@ calibrated.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.inspection import permutation_importance
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import train_test_split
 
@@ -58,6 +58,26 @@ def scale_ratio(ref: np.ndarray, cur: np.ndarray) -> float | None:
             if abs(ratio / candidate - 1) < 0.15:
                 return candidate
     return None
+
+
+def auc_drop_importance(
+    model: Any, x: np.ndarray, y: np.ndarray, base_auc: float, n_repeats: int = 5, seed: int = 0
+) -> np.ndarray:
+    """Permutation importance by AUC drop: shuffle one column, rescore, average over repeats.
+    Same quantity as sklearn's permutation_importance(scoring="roc_auc"), in a plain loop: sklearn's
+    version dispatches through joblib, whose wrapper prints a UserWarning per call and clears the
+    caller's warning filters, flooding long benchmark runs."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros(x.shape[1])
+    xp = x.copy()
+    for j in range(x.shape[1]):
+        drops = []
+        for _ in range(n_repeats):
+            xp[:, j] = x[rng.permutation(len(x)), j]
+            drops.append(base_auc - float(roc_auc_score(y, model.predict_proba(xp)[:, 1])))
+        xp[:, j] = x[:, j]
+        out[j] = float(np.mean(drops))
+    return out
 
 
 def _confidence(value: float, threshold: float) -> float:
@@ -215,7 +235,9 @@ class DriftDetector:
         if len(r) < cfg.min_rows or len(c) < cfg.min_rows:
             return []
         value = psi(r, c, cfg.bins)
-        p = float(stats.ks_2samp(r, c).pvalue)
+        # asymptotic p-value: exact is meant for small samples; scipy tries it, fails on large ones
+        # with ties, warns, and falls back to this anyway (min_rows guarantees >= 50 per side)
+        p = float(stats.ks_2samp(r, c, method="asymp").pvalue)
         if value < cfg.psi_threshold or p >= alpha:
             return []
         metrics: dict[str, float | int | str] = {
@@ -241,7 +263,12 @@ class DriftDetector:
         out = []
         new = cc.index.difference(rc.index)
         new_share = float(cc[new].sum()) / len(c) if len(new) else 0.0
-        if new_share >= cfg.new_category_share:
+        # Good-Turing: the share of reference rows whose value occurs once estimates how many
+        # current rows hold unseen values when nothing changed (long-tail text, free-form codes)
+        expected = float((rc == 1).sum()) / len(r)
+        noise = 3 * float(np.sqrt(max(expected * (1 - expected), 1e-12) / len(c)))
+        excess = new_share - expected
+        if new_share >= cfg.new_category_share and excess >= max(cfg.new_category_share, noise):
             out.append(
                 data_finding(
                     detector=self.id,
@@ -256,7 +283,11 @@ class DriftDetector:
                     "either fail or map them all to one unknown bucket.",
                     fix="Decide how unknown values are handled (handle_unknown, an 'other' bucket) and "
                     "check upstream whether the new values are legitimate.",
-                    metrics={"new_values": len(new), "new_share": round(new_share, 4)},
+                    metrics={
+                        "new_values": len(new),
+                        "new_share": round(new_share, 4),
+                        "expected_unseen_share": round(expected, 4),
+                    },
                     tier=Tier.tier2,
                 )
             )
@@ -345,9 +376,7 @@ class DriftDetector:
         p = auc_p_value(auc, len(y_te) - n1, n1)
         if auc < 0.5 + cfg.c2st_margin or p >= cfg.alpha:
             return []
-        importance = permutation_importance(
-            model, x_te, y_te, scoring="roc_auc", n_repeats=5, random_state=seed
-        ).importances_mean
+        importance = auc_drop_importance(model, x_te, y_te, auc, n_repeats=5, seed=seed)
         top = [features[i] for i in np.argsort(-importance)[:5] if importance[i] > 0.005]
         if top and set(top[:3]) <= flagged:
             return []  # the per-column findings already explain the shift

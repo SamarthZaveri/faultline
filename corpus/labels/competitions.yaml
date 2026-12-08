@@ -10,6 +10,7 @@ competitions:
   allstate-claims-severity:
     split_type: random
     task: regression
+    target: loss
     metric: mae
     reason: Train and test are claims drawn from the same pool, no time order given.
 
@@ -25,6 +26,7 @@ competitions:
     split_type: temporal
     time_key: datetime
     task: regression
+    target: count
     metric: rmsle
     reason: Train is days 1-19 of each month, test days 20-end; rules allow only earlier data for each prediction.
     notes: Hourly demand is autocorrelated, so a random split of hours scores far better than the leaderboard.
@@ -32,6 +34,7 @@ competitions:
   bnp-paribas-cardif-claims-management:
     split_type: random
     task: binary
+    target: target
     metric: logloss
     reason: Claims sampled from one period; no time or entity key in the data.
 
@@ -39,6 +42,7 @@ competitions:
     split_type: group
     group_key: idhogar
     task: ordinal
+    target: Target
     metric: macro_f1
     stratify: true
     reason: Labels are per household (idhogar) and test households are disjoint from train; only heads of household are scored.
@@ -47,12 +51,14 @@ competitions:
   digit-recognizer:
     split_type: random
     task: multiclass
+    target: label
     metric: accuracy
     reason: MNIST images split at random; the 10 classes are close to balanced.
 
   dont-overfit-ii:
     split_type: random
     task: binary
+    target: target
     metric: auc
     stratify: true
     small: true
@@ -76,6 +82,7 @@ competitions:
   forest-cover-type-prediction:
     split_type: random
     task: multiclass
+    target: Cover_Type
     metric: accuracy
     reason: Train is a class-balanced sample of 15,120 cells; test is the remaining 565,892.
     notes: Class shares differ between train (balanced) and test (natural), so validation accuracy overstates test accuracy; a label-prior shift, not a split problem.
@@ -83,6 +90,7 @@ competitions:
   ghouls-goblins-and-ghosts-boo:
     split_type: random
     task: multiclass
+    target: type
     metric: accuracy
     stratify: true
     small: true
@@ -99,6 +107,7 @@ competitions:
   homesite-quote-conversion:
     split_type: random
     task: binary
+    target: QuoteConversion_Flag
     metric: auc
     stratify: true
     confidence: medium
@@ -107,6 +116,7 @@ competitions:
   house-prices-advanced-regression-techniques:
     split_type: random
     task: regression
+    target: SalePrice
     metric: rmse_log
     reason: Ames houses split at random; the metric is RMSE on log(SalePrice).
     notes: Imputing or scaling on train+test combined is common here and leaks test statistics.
@@ -115,6 +125,7 @@ competitions:
     split_type: temporal
     time_key: TransactionDT
     task: binary
+    target: isFraud
     metric: auc
     reason: Test transactions come after train in TransactionDT (about a month gap, then six months).
     notes: Fraud is about 3.5%. A random split also puts the same card/user (uid) on both sides, which inflates validation further.
@@ -122,6 +133,7 @@ competitions:
   jigsaw-toxic-comment-classification-challenge:
     split_type: random
     task: multilabel
+    target: toxic
     metric: mean_column_auc
     stratify: true
     reason: Wikipedia comments split at random; six labels, most under 5% positive.
@@ -129,6 +141,7 @@ competitions:
   leaf-classification:
     split_type: random
     task: multiclass
+    target: species
     metric: logloss
     stratify: true
     small: true
@@ -137,6 +150,7 @@ competitions:
   liberty-mutual-group-property-inspection-prediction:
     split_type: random
     task: regression
+    target: Hazard
     metric: normalized_gini
     reason: Properties split at random; no time or entity key.
 
@@ -157,6 +171,7 @@ competitions:
   mercedes-benz-greener-manufacturing:
     split_type: random
     task: regression
+    target: y
     metric: r2
     reason: Car configurations split at random; 4,209 training rows, noisy target.
     notes: Rows with identical features but different times exist; prefer cross-validation over one holdout.
@@ -180,6 +195,7 @@ competitions:
   nlp-getting-started:
     split_type: random
     task: binary
+    target: target
     metric: f1
     reason: Tweets split at random; about 43% positive.
     notes: Some tweets appear several times, sometimes with different labels; dedupe before splitting.
@@ -187,6 +203,7 @@ competitions:
   otto-group-product-classification-challenge:
     split_type: random
     task: multiclass
+    target: target
     metric: logloss
     stratify: true
     reason: Products split at random; class shares range from about 3% to 26%.
@@ -194,6 +211,7 @@ competitions:
   playground-series-s3e26:
     split_type: random
     task: multiclass
+    target: Status
     metric: logloss
     stratify: true
     reason: Synthetic cirrhosis outcomes split at random; class CL is about 3%.
@@ -202,6 +220,7 @@ competitions:
   playground-series-s4e1:
     split_type: random
     task: binary
+    target: Exited
     metric: auc
     reason: Synthetic bank churn rows split at random; churn is about 21%.
     notes: Notebooks often append the original dataset; it must go into training folds only.
@@ -209,6 +228,7 @@ competitions:
   porto-seguro-safe-driver-prediction:
     split_type: random
     task: binary
+    target: target
     metric: normalized_gini
     stratify: true
     reason: Policies split at random; claims are about 3.6%.
@@ -217,6 +237,7 @@ competitions:
     split_type: group
     group_key: year
     task: binary
+    target: WnvPresent
     metric: auc
     stratify: true
     confidence: medium
@@ -226,6 +247,7 @@ competitions:
   prudential-life-insurance-assessment:
     split_type: random
     task: ordinal
+    target: Response
     metric: quadratic_weighted_kappa
     stratify: true
     reason: Applicants split at random; 8 ordered risk levels, the smallest under 2%.
@@ -233,6 +255,7 @@ competitions:
   quora-question-pairs:
     split_type: random
     task: binary
+    target: is_duplicate
     metric: logloss
     confidence: medium
     reason: Question pairs split at random; the test set was padded with machine-generated pairs.
@@ -242,12 +265,14 @@ competitions:
     split_type: temporal
     time_key: visit_date
     task: regression
+    target: visitors
     metric: rmsle
     reason: Test is the 39 days after training ends (2017-04-23 to 2017-05-31), including Golden Week.
 
   restaurant-revenue-prediction:
     split_type: random
     task: regression
+    target: revenue
     metric: rmse
     small: true
     reason: 137 training restaurants against 100,000 test rows (mostly decoys).
@@ -256,6 +281,7 @@ competitions:
     split_type: temporal
     time_key: Date
     task: regression
+    target: Sales
     metric: rmspe
     reason: Test is the six weeks after training ends (2015-08-01 to 2015-09-17).
     notes: Days with Sales == 0 aren't scored; drop them from validation too.
@@ -263,6 +289,7 @@ competitions:
   santander-customer-satisfaction:
     split_type: random
     task: binary
+    target: TARGET
     metric: auc
     stratify: true
     reason: Customers split at random; unsatisfied customers are about 4%.
@@ -271,6 +298,7 @@ competitions:
   santander-customer-transaction-prediction:
     split_type: random
     task: binary
+    target: target
     metric: auc
     stratify: true
     reason: Customers split at random; positives are about 10%.
@@ -279,6 +307,7 @@ competitions:
   santander-value-prediction-challenge:
     split_type: random
     task: regression
+    target: target
     metric: rmsle
     confidence: medium
     reason: Rows split at random; 4,459 training rows with 4,991 anonymous columns.
@@ -288,6 +317,7 @@ competitions:
     split_type: temporal
     time_key: timestamp
     task: regression
+    target: price_doc
     metric: rmsle
     reason: Test sales are from 2015-07 to 2016-05, after all training sales.
     notes: Macro data is joined by date; joining it is fine, but its later rows must not shape training-time features.
@@ -296,6 +326,7 @@ competitions:
     split_type: temporal
     time_key: Dates
     task: multiclass
+    target: Category
     metric: logloss
     confidence: medium
     reason: Train and test alternate weeks across 2003-2015; holding out whole weeks mirrors that.
@@ -304,6 +335,7 @@ competitions:
   spaceship-titanic:
     split_type: random
     task: binary
+    target: Transported
     metric: accuracy
     confidence: medium
     reason: Passengers split at random; about 50% transported.
@@ -312,6 +344,7 @@ competitions:
   springleaf-marketing-response:
     split_type: random
     task: binary
+    target: target
     metric: auc
     reason: Customers split at random; responses are about 23%.
 
@@ -319,6 +352,7 @@ competitions:
     split_type: temporal
     time_key: date
     task: regression
+    target: sales
     metric: rmsle
     reason: Forecast the 16 days after training ends (2017-08-16 to 2017-08-31).
 
@@ -334,6 +368,7 @@ competitions:
     split_type: group
     group_key: product_code
     task: binary
+    target: failure
     metric: auc
     reason: Train has products A-E and test products F-I; a model must generalize to unseen products.
     notes: Random or stratified splits mix products and overstate the score; use GroupKFold on product_code.
@@ -341,12 +376,14 @@ competitions:
   tabular-playground-series-jan-2021:
     split_type: random
     task: regression
+    target: target
     metric: rmse
     reason: Synthetic rows split at random.
 
   titanic:
     split_type: random
     task: binary
+    target: Survived
     metric: accuracy
     stratify: true
     small: true
@@ -356,6 +393,7 @@ competitions:
   two-sigma-connect-rental-listing-inquiries:
     split_type: random
     task: multiclass
+    target: interest_level
     metric: logloss
     stratify: true
     confidence: medium
@@ -366,6 +404,7 @@ competitions:
     split_type: temporal
     time_key: Date
     task: regression
+    target: Weekly_Sales
     metric: wmae
     reason: Test weeks follow training (2012-11-02 to 2013-07-26); holiday weeks weigh five times.
 
@@ -373,5 +412,6 @@ competitions:
     split_type: temporal
     time_key: transactiondate
     task: regression
+    target: logerror
     metric: mae
     reason: Predict log error for sales after the training period (late 2016, then 2017).

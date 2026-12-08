@@ -51,6 +51,17 @@ Corpus rules (`corpus/manifest.yaml`):
 See `docs/PHASES.md` (single source for phases, scope, and where ML/DL/RL is used).
 
 ## Open issues found on dev (not yet fixed; fixing must not use dev as training data)
+- **Notebook labels, dev (2026-11-08, 57 notebooks, rules micro F1 64.2 vs 81.2 train):**
+  preprocessing_before_split precision 42.9% (8 FPs: group statistics and count encodings on
+  dev competitions the train rules never saw); deserialization.unsafe 3 FPs (`pd.read_pickle` of
+  the notebook's own outputs); tuning_on_test recall 60% (4 misses); target_derived 0/2;
+  unstratified_split 3 misses. Each needs a train-side reproduction before a rule changes;
+  otherwise it waits for more labeled competitions. LightGBM v1 (regex facts) was below the rules
+  on dev (57.1 vs 66.7 micro); v1.1 drops those features and must be re-scored.
+- **Yang et al. dev after the tuning definition change (2026-11-08):** pre P 87.5 / R 63.6,
+  overlap R 25%, multi R 12.5% (their tool 72.7 / 100 / 62.5). `multi` is mostly by design (model
+  comparisons without a pick are not labeled); `overlap` needs the runtime tracer (duplicates
+  across the split are a data fact, not a code fact).
 - **Yang et al. benchmark (dev half, 29 labeled notebooks):** FaultLine pre-leakage P 80% / R 36%,
   overlap R 0%, multi not covered. Their tool: pre P 100% / R 73%, overlap R 100%, multi R 62.5%.
   Missed patterns:

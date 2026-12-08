@@ -1,0 +1,14 @@
+# Which competitions' data the sandbox downloads (Phase 3). Notebooks of skipped competitions stay in
+# the static benchmark; they just aren't run on data. Sizes are Kaggle's listed (uncompressed) totals,
+# checked 2026-11-10.
+max_gb: 2.0  # anything larger is skipped, listed here so the reason is visible
+
+skip:
+  talkingdata-adtracking-fraud-detection: 11.27 GB, user decision 2026-11-10
+  microsoft-malware-prediction: 8.47 GB, user decision 2026-11-10
+  new-york-city-taxi-fare-prediction: 5.70 GB, user decision 2026-11-10
+  amex-default-prediction: 50.31 GB, over max_gb (test split)
+  elo-merchant-category-recommendation: 3.10 GB, over max_gb (train split)
+  home-credit-default-risk: 2.68 GB, over max_gb (dev split)
+  mercari-price-suggestion-challenge: training data ships only as .7z, user decision 2026-11-21 (no 7z dependency)
+  favorita-grocery-sales-forecasting: all files ship only as .7z, user decision 2026-11-21 (no 7z dependency)

@@ -26,6 +26,8 @@ def with_profiles(
             out.append(DataFitDetector(profiles))
         elif isinstance(d, LeakageDetector):
             out.append(LeakageDetector(group_keys=keys))
+        elif hasattr(d, "with_profile"):  # the learned detector: context prefix from the profile
+            out.append(d.with_profile(profiles[0] if profiles else None))
         else:
             out.append(d)
     return tuple(out)

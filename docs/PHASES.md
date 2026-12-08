@@ -83,7 +83,8 @@ Rules and statistics also serve as:
 | Injected / out-of-distribution rows | **ML** cross-fitted Isolation Forest + Mahalanobis distance | written (Phase 3) |
 | Backdoor triggers in image/text data | **DL** spectral signatures / activation clustering | Phase 5 |
 | Fixer agent | **RL** with verifiable rewards (GRPO) on a small open code LLM with LoRA; rewards from a separate judge (see the RL track below) | Phase 6 |
-| Triage policy (fix / escalate / skip) and check placement under a budget | **RL**: contextual bandit first, then policy gradient, on the same judge-based rewards | Phases 5–6 |
+| Triage policy (fix / escalate / skip) | **ML**: calibrated P(real) + expected reward under the judge's table (each action's reward is known from the labels, so RL adds nothing; DECISIONS 2026-12-08) | Phase 6 |
+| Check placement under a budget | greedy by risk covered per test; a bandit only if it measurably covers more | Phase 5 |
 | Explanations and escalation reports | **NLP/LLM**, grounded in the finding's evidence | Phase 6 |
 | MLOps around our own models | Experiment tracking, model registry + model cards, eval gates in CI, ONNX serving, drift monitoring of our own model's inputs | Phases 4–7 |
 
@@ -197,6 +198,22 @@ Goal: thousands of real ML notebooks/pipelines to train and test on.
   - Injected rows: a cross-fitted isolation forest and Mahalanobis distance, plus duplicate floods.
   - Overlap: exact duplicates across the split.
 - **Not started:** sampler, Docker runner, runtime tracer, and a data bench on real datasets.
+
+**Status 2026-11-11:**
+- **Built, tested without data:** the sampler (`data/sample.py`: stratified / contiguous-tail /
+  category-complete / key-consistent / duplicate-preserving samples; streaming full-data profile),
+  the downloader (`eval/datasets.py`, `faultline corpus data`; `corpus/datasets.yaml` caps size at
+  2 GB and lists skips), the Docker image (`sandbox/Dockerfile`, `make sandbox`), the in-container
+  tracer (`sandbox/tracer`: pandas readers, train_test_split, every sklearn estimator method,
+  xgb/lgb.train; rows as content hashes with transform lineage; training budget caps), the host
+  runner (`sandbox/runner.py`: no network, CPU/memory/pids/time limits) and the trace analyzer
+  (`sandbox/trace.py`: test rows reaching a fit, fits before a split that held out their rows,
+  duplicates across the split). `faultline sandbox run|batch`. Unit tests run the tracer locally.
+- **Data bench built** (`faultline data bench`): injected recall per fault + false alarms on clean
+  halves, on scikit-learn's bundled sets now and corpus/data/*/detector tables once downloaded.
+- **Blocked on the user:** accepting competition rules on kaggle.com (`scripts/kaggle_accept_rules.py`
+  clicks through them), then `faultline corpus data --fetch --sample` (≈ 8.4 GB raw, deleted after
+  sampling), `faultline sandbox batch --split train`.
 
 Goal: send data through each pipeline as intended, detect data problems, and point to the
 lines that cause them. We need the **data flow and the issues, not trained models**, so runs use
@@ -318,6 +335,14 @@ popular choice isn't necessarily a correct one.
 *Exit:* mismatch recall and precision per row type on dev, the tier1 fix rate with verification
 passing, and the share escalated.
 
+**Status 2026-11-16:** built and tested: the fixer (`fix/`: seven libcst templates: stratify,
+shuffle=False on time-ordered data, fit-the-transform-after-the-split, TLS verify, trust_remote_code,
+yaml.safe_load, torch weights_only) with the verifier (parse, re-scan: target gone, nothing new;
+optional runtime check); the fit score with coverage (`fitscore.py`, 16 checks in five areas,
+hand weights v0); the data contract (`data/contract_gen.py`, `faultline data contract`).
+Not done: the optimism-gap calibration of the weights (needs sandbox runs on data); templates for
+group split, dedupe, numeric-text cast, explicit feature lists and TargetEncoder.
+
 ### Phase 4: Learn from the corpus: FaultLine's own model
 Goal: a model with **our own trained weights**, shipped with the tool and run locally. It
 finds problems that rules miss and works **without** running the pipeline.
@@ -361,6 +386,11 @@ finds problems that rules miss and works **without** running the pipeline.
 *Exit:* precision/recall on held-out competitions/repos, with and without the model; the model
 card is published.
 
+**Status 2026-11-11:** v1.1 (LightGBM on structural facts + per-type policy) and v2 (UniXcoder site
+encoder, ONNX int8, CPU inference, `scan --model`) are built and tested end to end; the v2 smoke run
+fine-tuned the real base on the GPU and exported. Full training and the dev numbers are the user's
+runs. Design, commands and label sources: `docs/MODELS.md`.
+
 ### Phase 5: Custom test suite at the most vulnerable points (pillar 2)
 - **Criticality score per graph node:** centrality × external exposure × data sensitivity ×
   finding severity × the model's risk score. The highest-risk nodes get tests first, within a
@@ -383,10 +413,18 @@ card is published.
 
 *Exit:* every generated test is proven by mutation; risk coverage within the budget is reported.
 
+**Status 2026-11-16:** built and tested (`checks/`): node criticality, ten check kinds generated
+from the contract with a reason each, mutation proof (a check that passes on its own fault is
+dropped), greedy budget by risk, `checks.yaml` + a pytest file, results stored for the dashboard.
+Not done: metamorphic tests that re-run the pipeline (shuffle/permute invariance) and the
+tracer-backed "fit only sees training rows" check as a generated test (the tracer reports it,
+`sandbox/trace.py`); image/text backdoor detection; a bandit for placement (greedy first, per plan).
+
 ### Phase 6: Agent team + RL + human in the loop (pillar 4)
 - **Agents:**
   - **orchestrator:** deterministic;
-  - **triage:** fix, escalate or skip; a contextual bandit, then RL;
+  - **triage:** fix, escalate or skip; calibrated P(real) + expected reward (not RL, DECISIONS
+    2026-12-08);
   - **fixer:** the deterministic libcst templates, plus an RL-trained small code LLM for fixes
     that aren't templated;
   - **test-writer:** Phase 5;
@@ -395,7 +433,7 @@ card is published.
   - **escalation reporter:** an LLM that writes the human report, grounded in the evidence.
 - **Human in the loop:** big or hard issues go to a review queue in the dashboard with the
   evidence, options and a recommendation. Approve / reject / edit decisions are logged and become
-  preference data (DPO) and bandit feedback.
+  preference data (DPO) and new labels for triage's P(real).
 - **Opens PRs or issues only.**
 - **RL details:** see the RL track (rewards, judge, which technique and why).
 
@@ -403,6 +441,14 @@ card is published.
 - tier1 fix rate with verification passing and no regressions on held-out repos, compared with
   the deterministic fixer and with SFT only;
 - precision of the escalations.
+
+**Status 2026-11-16:** built and tested (`agents/`), with no LLM: deterministic orchestrator;
+triage as a LinUCB contextual bandit over finding features including the trained code encoder's
+probability (`--model`; replaced 2026-12-08 by a logistic P(real) + expected reward); the template fixer; a programmatic judge applying rewards v1; templated,
+evidence-grounded PR bodies and escalation reports; the human review queue in SQLite with
+approve / reject / edited decisions exported as feedback. Outputs are files only (rule 6).
+Not done: the RL-trained code LLM for non-templated fixes (v3, optional in the plan) and DPO on
+the review decisions; both need the judge and queue built here, and a GPU budget.
 
 ### Phase 7: Backend, dashboard, monitoring
 - **Backend:** FastAPI + SQLite (Postgres later): scans, findings, checks, history.
@@ -416,8 +462,20 @@ card is published.
   send aggregates only.
 *Exit:* repo connected → topology + first findings in under 15 minutes.
 
+**Status 2026-11-16:** built (`web/`): SQLite store (stdlib), four dashboard pages rendered with
+Jinja2 + Cytoscape.js (store and pages tested), a thin FastAPI app (`faultline serve`; its test
+runs once the `web` extra is installed), `faultline monitor` for scheduled scans with trends, and
+`/api/collect`, which accepts dataset profiles (aggregates) only. Not done: Postgres, auth, the
+"add this test" action from the page (the CLI does it).
+
 ### Phase 8: Final evaluation and write-up
 One run on the held-out test split, ablations, scans of 3–5 outside pipelines, write-up.
+
+**Status 2026-11-16:** `faultline final --confirm` (`eval/final.py`) scores rules (with the
+no-context ablation), LightGBM v1.1, the encoder checkpoint, the triage policies and Yang's test
+half in one run and refuses a second one (reports/FINAL.json). `docs/RESULTS.md` is the table to
+fill; `docs/RUNBOOK.md` lists every step. The run itself, the test-split labels and the outside
+pipelines are still to do.
 
 ## Track: faults AI coding models make in ML pipelines
 More pipeline code is now written by frontier models. These five mistakes are ones they're known

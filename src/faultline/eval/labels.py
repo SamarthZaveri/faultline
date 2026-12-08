@@ -29,6 +29,7 @@ class CompetitionLabel(BaseModel):
     time_key: str | None = None  # column the test set lies after (temporal split)
     task: Task
     metric: str  # the official metric
+    target: str | None = None  # the label column in the train file (for sampling and profiling)
     stratify: bool = False  # classification with a rare class, or few rows
     small: bool = False  # few training rows: one holdout is too noisy, use cross-validation
     confidence: Literal["high", "medium"] = "high"  # medium: the test setup isn't fully documented

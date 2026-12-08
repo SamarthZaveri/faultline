@@ -848,3 +848,50 @@ class DataFitDetector:
                 tier=Tier.tier2,
             )
         ]
+
+
+def fit_facts(src: SourceFile, profiles: Sequence[DatasetProfile] = ()) -> dict[str, float]:
+    """What the data-fit rules see, as numbers for the learned models (Phase 4)."""
+    facts = _collect(src)
+    profile = next((p for _, path in facts.reads for p in profiles if p.matches(path)), None)
+    if profile is None:
+        profile = next((p for p in profiles if p.matches("")), None)
+    kinds = dict.fromkeys(("random", "ordered", "group", "time"), 0.0)
+    for s in facts.splits:
+        kinds[s.kind] = kinds.get(s.kind, 0.0) + 1.0
+    metric = (profile.metric or "").lower() if profile is not None else ""
+    return {
+        "fit_splits": float(len(facts.splits)),
+        **{f"fit_split_{k}": v for k, v in kinds.items()},
+        "fit_splits_stratified": float(sum(s.stratified for s in facts.splits)),
+        "fit_holdouts": float(len(facts.holdouts)),
+        "fit_cv": float(facts.cv),
+        "fit_cv_eval": float(facts.cv_eval),
+        "fit_fold_loops": float(len(facts.fold_loops)),
+        "fit_classifier": float(facts.classifier),
+        "fit_accuracy_lines": float(len(facts.accuracy_lines)),
+        "fit_score_lines": float(len(facts.score_lines)),
+        "fit_other_metric_lines": float(len(facts.other_metric_lines)),
+        "fit_auc": float(facts.auc),
+        "fit_logloss": float(facts.logloss),
+        "fit_robust_metric": float(facts.robust_metric),
+        "fit_imbalance_handled": float(facts.imbalance_line is not None),
+        "fit_lag_lines": float(len(facts.lag_lines)),
+        "fit_entity_aggs": float(len(facts.entity_aggs)),
+        "fit_grouped_keys": float(len(facts.grouped)),
+        "fit_merges": float(len(facts.merges)),
+        "fit_target_encodings": float(len(facts.target_encodings)),
+        "fit_one_row_per_group": float(len(facts.one_row_per_group)),
+        "fit_indicator_filter": float(facts.indicator_filter),
+        "fit_dedupe": float(facts.dedupe),
+        "fit_reads": float(len(facts.reads)),
+        "fit_feature_lists": float(len(facts.feature_lists)),
+        "fit_drop_selects": float(len(facts.drop_selects)),
+        "profile_rows_small": float(profile is not None and profile.rows < SMALL_DATA_ROWS),
+        "profile_time_ordered": float(profile is not None and profile.time_ordered),
+        "profile_group_keys": float(profile is not None and bool(profile.group_keys)),
+        "profile_imbalanced": float(profile is not None and bool(profile.imbalanced)),
+        "profile_classification": float(profile is not None and profile.task == "classification"),
+        "profile_metric_auc": float("auc" in metric),
+        "profile_metric_logloss": float("log" in metric),
+    }

@@ -13,11 +13,20 @@ dependencies = ["pydantic>=2.5", "pyyaml>=6", "libcst>=1.4,<2"]
 [project.optional-dependencies]
 # Corpus building only (Kaggle notebooks). Not needed to scan a pipeline.
 # six: kaggle 2.2.5 imports it without declaring it.
-corpus = ["kaggle>=2.2,<3", "six"]
+# playwright: scripts/kaggle_accept_rules.py clicks through competition rules pages (one-time, your login).
+corpus = ["kaggle>=2.2,<3", "six", "playwright>=1.45"]
 # Data detectors (drift, poisoning, split overlap) and data fault injection. Not needed to scan code.
 data = ["pandas>=2.1", "numpy>=1.26", "scikit-learn>=1.4", "scipy>=1.11"]
 # Training and running FaultLine's own models (Phase 4). LightGBM saves models as text: no pickle.
 ml = ["lightgbm>=4.3,<5"]
+# Code-encoder detector (Phase 4 v2): fine-tune with torch + transformers, export to ONNX, run with
+# onnxruntime on CPU. torch comes from the CUDA 12.8 index for the GPU (`make setup-dl`).
+# Running an exported encoder at scan time: onnxruntime + the tokenizer file only (no torch).
+infer = ["onnxruntime>=1.20", "tokenizers>=0.20"]
+dl = ["torch>=2.11,<3", "transformers>=5,<6", "safetensors>=0.4", "onnx>=1.17", "onnxruntime>=1.20", "tokenizers>=0.20"]
+# Dashboard and API (Phase 7): FastAPI serving Jinja2 pages; storage is stdlib sqlite3.
+# httpx is only for the app's tests (fastapi.testclient). Install: pip install -e ".[web]"
+web = ["fastapi>=0.115", "uvicorn>=0.30", "jinja2>=3.1", "python-multipart>=0.0.9", "httpx>=0.27"]
 # Linters pinned to a minor series so local and CI resolve the same rule set.
 dev = ["pytest>=8,<10", "ruff>=0.17.3,<0.18", "mypy>=2.4,<3", "types-PyYAML"]
 
@@ -43,5 +52,5 @@ disallow_untyped_defs = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["pandas.*", "scipy.*", "sklearn.*", "lightgbm.*"]
+module = ["pandas.*", "scipy.*", "sklearn.*", "lightgbm.*", "fastapi.*", "uvicorn.*"]
 ignore_missing_imports = true
